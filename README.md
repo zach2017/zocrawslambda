@@ -1,117 +1,93 @@
-# 🔍 OCR Pipeline — LocalStack
+# OCR Pipeline — LocalStack
 
-A fully local AWS OCR pipeline using **LocalStack (latest)** with automatic resource provisioning on startup. One command: `docker-compose up`.
-
-## Architecture
+Fully local AWS OCR pipeline. **One command**: `docker-compose up`
 
 ```
-┌──────────┐    ┌──────────┐    ┌──────────────┐    ┌───────────┐
-│ Frontend  │───▸│ S3 Bucket│───▸│  SQS Upload  │───▸│  Lambda   │
-│ (Tailwind)│    │ uploads/ │    │    Queue     │    │  (OCR)    │
-└─────▲─────┘    └──────────┘    └──────────────┘    └─────┬─────┘
-      │                                                     │
-      │           ┌──────────────┐                          │
-      └───────────│  SQS Status  │◂─────────────────────────┘
-       (polling)  │    Queue     │   (status + extracted text)
-                  └──────────────┘
+Upload → S3 → SQS → Lambda(OCR) → SQS → Frontend
+                                 → S3 (results/)
 ```
 
 ## Quick Start
 
 ```bash
 docker-compose up -d
+# Wait ~30s for init, then open:
+# http://localhost:8080
 ```
 
-That's it. LocalStack's `ready.d` init hook automatically creates:
+Watch initialization: `docker logs -f localstack`
 
-- **S3 bucket** `ocr-documents` with CORS
-- **SQS queue** `ocr-upload-queue` — receives S3 event notifications
-- **SQS queue** `ocr-status-queue` — Lambda posts status updates here
-- **Lambda function** `ocr-processor` — triggered by SQS, runs OCR
-- **S3 → SQS notification** on `uploads/` prefix
-- **SQS → Lambda event source mapping** (batch size 1)
+The init script (`init/01-setup-pipeline.sh`) runs automatically via LocalStack's
+`ready.d` hook and creates all AWS resources. No manual setup needed.
 
-Open the UI: **http://localhost:8080**
+## What Gets Created
 
-The green "Connected" indicator confirms LocalStack is ready.
+| Resource | Name | Purpose |
+|----------|------|---------|
+| S3 Bucket | `ocr-documents` | File storage + results |
+| SQS Queue | `ocr-upload-queue` | S3 notifications → Lambda trigger |
+| SQS Queue | `ocr-status-queue` | Lambda → Frontend status updates |
+| Lambda | `ocr-processor` | OCR text extraction (pypdf) |
+| Event Source | SQS → Lambda | Batch size 1, sequential processing |
+| S3 Notification | uploads/* → SQS | Triggers on file upload |
 
-## How It Works
+## OCR Capabilities
 
-1. **Upload** — browser PUTs file to S3 via nginx proxy (`/aws/…`)
-2. **S3 Event** — triggers notification to SQS upload queue
-3. **Lambda** — consumes SQS message, downloads file from S3
-4. **OCR** — extracts text (PDF text extraction / image detection)
-5. **Status** — Lambda sends progress messages to SQS status queue
-6. **Results** — stored in S3 under `results/` + sent via SQS
-7. **Frontend** — polls status queue, shows real-time progress
+- **PDF**: Real text extraction via `pypdf` library (bundled in Lambda zip).
+  Extracts text page-by-page with page numbers. Falls back to raw PDF
+  stream parsing if pypdf fails.
+- **Images**: Extracts metadata (dimensions, format) and embedded PNG text
+  chunks. For full pixel-level OCR, add Tesseract or AWS Textract.
+- **Plain text**: Reads UTF-8 files directly.
 
-Multiple files queue up and process one-by-one (SQS batch size: 1).
+## Architecture
 
-## Project Structure
+- **Lambda runs in Docker** (default in LocalStack v3+) on the `ocr-pipeline`
+  network, reaching LocalStack at `http://localstack:4566`
+- **Frontend** talks through nginx proxy (`/aws/*` → `localstack:4566`)
+- **Dual polling**: Frontend polls both SQS (status messages) AND S3 (result
+  files) for maximum reliability
+
+## Files
 
 ```
-localstack-ocr/
-├── docker-compose.yml          # LocalStack (latest) + Nginx
-├── init/
-│   └── 01-setup-pipeline.sh    # ready.d hook — auto-provisions all AWS resources
-├── lambda/
-│   └── ocr_function.py         # Python Lambda — OCR processor
-├── frontend/
-│   └── index.html              # Tailwind CSS + vanilla JS
-├── nginx/
-│   └── default.conf            # Reverse proxy /aws/* → localstack
-└── README.md
+docker-compose.yml              ← localstack:latest + nginx
+init/01-setup-pipeline.sh       ← ready.d hook (awslocal)
+lambda/ocr_function.py          ← OCR processor with pypdf
+frontend/index.html             ← Tailwind UI
+nginx/default.conf              ← reverse proxy
 ```
 
-## Key Design Decisions
-
-| Decision | Why |
-|---|---|
-| `ready.d` init hook | Zero manual setup — everything provisions on `docker-compose up` |
-| `LAMBDA_EXECUTOR=local` | Lambda runs inside LocalStack container — no nested Docker needed |
-| Nginx reverse proxy | All browser requests stay same-origin — no CORS issues |
-| SQS POST (form-encoded) | Standard AWS Query API format — works reliably with LocalStack |
-| Batch size 1 | Sequential file processing — simple, predictable queue behavior |
-
-## Debugging
+## Troubleshooting
 
 ```bash
-# Watch LocalStack logs (including init + Lambda output)
+# Full logs (init + lambda invocations)
 docker logs -f localstack
 
-# List S3 objects
+# Check if pipeline fired
 docker exec localstack awslocal s3 ls s3://ocr-documents/ --recursive
 
-# Check SQS queue depths
+# Check SQS depths
 docker exec localstack awslocal sqs get-queue-attributes \
   --queue-url http://localhost:4566/000000000000/ocr-upload-queue \
-  --attribute-names ApproximateNumberOfMessages
+  --attribute-names All
 
-# Read status queue manually
-docker exec localstack awslocal sqs receive-message \
-  --queue-url http://localhost:4566/000000000000/ocr-status-queue \
-  --max-number-of-messages 10
-
-# Check Lambda logs
+# Lambda logs
 docker exec localstack awslocal logs tail /aws/lambda/ocr-processor --follow
 
-# Invoke Lambda directly
+# Event source mapping state
+docker exec localstack awslocal lambda list-event-source-mappings \
+  --function-name ocr-processor
+
+# Manual Lambda test
 docker exec localstack awslocal lambda invoke \
   --function-name ocr-processor \
-  --payload '{"Records":[{"body":"{\"Records\":[{\"s3\":{\"bucket\":{\"name\":\"ocr-documents\"},\"object\":{\"key\":\"uploads/test.pdf\"}}}]}"}]}' \
+  --payload '{"Records":[{"body":"{\"Records\":[{\"s3\":{\"bucket\":{\"name\":\"ocr-documents\"},\"object\":{\"key\":\"uploads/test-smoke.txt\"}}}]}"}]}' \
   /tmp/out.json && docker exec localstack cat /tmp/out.json
 ```
 
 ## Reset
 
 ```bash
-docker-compose down -v
-docker-compose up -d
+docker-compose down -v && docker-compose up -d
 ```
-
-## Notes
-
-- **LocalStack latest** — uses `localstack/localstack:latest` with `ready.d` init hooks
-- **OCR is simulated** — swap `extract_text_from_image()` with Tesseract/Textract for production
-- **PDF text extraction** is real — parses PDF text operators from the binary stream
-- **No AWS CLI needed on host** — all provisioning happens inside the container via `awslocal`
