@@ -11,16 +11,14 @@
     tailwind.config = {
       theme: {
         extend: {
-          fontFamily: { display: ['Outfit','sans-serif'], mono: ['JetBrains Mono','monospace'] },
+          fontFamily: { display:['Outfit','sans-serif'], mono:['JetBrains Mono','monospace'] },
           colors: { ink:'#0a0a0f', paper:'#f4f1ec', rust:'#c45d35', sage:'#5a7a64', slate:'#3d4f5f', cream:'#faf8f4', dim:'#8a8680' }
         }
       }
     }
   </script>
   <style>
-    *{box-sizing:border-box}
-    body{font-family:'Outfit',sans-serif;background:#f4f1ec}
-    .mono{font-family:'JetBrains Mono',monospace}
+    *{box-sizing:border-box}body{font-family:'Outfit',sans-serif;background:#f4f1ec}.mono{font-family:'JetBrains Mono',monospace}
     .drop-active{border-color:#c45d35!important;background:rgba(196,93,53,.05)!important}
     @keyframes pulseDot{0%,100%{opacity:1}50%{opacity:.3}}.pulse-dot{animation:pulseDot 1.5s ease-in-out infinite}
     @keyframes slideUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}.slide-up{animation:slideUp .3s ease-out forwards}
@@ -36,18 +34,17 @@
       <div class="flex items-center gap-3">
         <div class="w-9 h-9 bg-ink rounded-lg flex items-center justify-center">
           <svg class="w-5 h-5 text-paper" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
           </svg>
         </div>
         <div>
           <h1 class="text-lg font-bold tracking-tight leading-none">OCR Pipeline</h1>
-          <p class="text-xs text-dim mt-0.5 mono">LocalStack · S3 → SQS → Lambda</p>
+          <p class="text-xs text-dim mt-0.5 mono">S3 → SQS → Lambda → Tesseract OCR</p>
         </div>
       </div>
-      <div class="flex items-center gap-2 text-xs mono">
-        <span class="w-2 h-2 rounded-full bg-dim" id="statusDot"></span>
-        <span id="statusText" class="text-dim">Checking…</span>
+      <div class="flex items-center gap-4 text-xs mono">
+        <div class="flex items-center gap-1.5" title="OCR Service"><span class="w-2 h-2 rounded-full bg-dim" id="ocrDot"></span><span id="ocrText" class="text-dim">OCR</span></div>
+        <div class="flex items-center gap-1.5" title="LocalStack"><span class="w-2 h-2 rounded-full bg-dim" id="lsDot"></span><span id="lsText" class="text-dim">AWS</span></div>
       </div>
     </div>
   </header>
@@ -62,15 +59,13 @@
           onclick="document.getElementById('fileInput').click()">
           <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-ink/5 flex items-center justify-center">
             <svg class="w-8 h-8 text-ink/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
             </svg>
           </div>
           <p class="font-semibold text-ink/70 mb-1">Drop files here</p>
           <p class="text-sm text-dim">or click to browse</p>
           <p class="text-xs text-dim mt-3 mono">PNG · JPG · PDF — Max 10 MB</p>
-          <input type="file" id="fileInput" class="hidden" multiple
-            accept="image/png,image/jpeg,image/jpg,image/gif,image/webp,application/pdf,.pdf" />
+          <input type="file" id="fileInput" class="hidden" multiple accept="image/png,image/jpeg,image/jpg,image/gif,image/webp,application/pdf,.pdf"/>
         </div>
 
         <div id="selectedPanel" class="hidden space-y-2">
@@ -79,424 +74,235 @@
             <button onclick="clearSelected()" class="text-xs text-dim hover:text-rust mono">Clear</button>
           </div>
           <div id="selectedList" class="space-y-1"></div>
-          <button id="uploadBtn" onclick="uploadAll()"
-            class="w-full mt-3 bg-ink text-paper font-semibold py-3 px-6 rounded-xl hover:bg-ink/90 transition-all active:scale-[0.98]">
-            Upload &amp; Process
-          </button>
+          <button id="uploadBtn" onclick="uploadAll()" class="w-full mt-3 bg-ink text-paper font-semibold py-3 px-6 rounded-xl hover:bg-ink/90 transition-all active:scale-[0.98]">Upload &amp; Process</button>
         </div>
 
         <div class="bg-cream border border-ink/10 rounded-2xl p-5">
           <h3 class="text-xs font-semibold text-dim uppercase tracking-wider mb-4">Pipeline</h3>
           <div class="flex items-center gap-2 text-xs mono flex-wrap">
-            <span class="bg-ink/5 px-2.5 py-1.5 rounded-lg font-medium">S3</span>
-            <span class="text-dim">→</span>
-            <span class="bg-rust/10 text-rust px-2.5 py-1.5 rounded-lg font-medium">SQS</span>
-            <span class="text-dim">→</span>
-            <span class="bg-sage/10 text-sage px-2.5 py-1.5 rounded-lg font-medium">Lambda</span>
-            <span class="text-dim">→</span>
-            <span class="bg-slate/10 text-slate px-2.5 py-1.5 rounded-lg font-medium">OCR</span>
+            <span class="bg-ink/5 px-2.5 py-1.5 rounded-lg font-medium">S3</span><span class="text-dim">→</span>
+            <span class="bg-rust/10 text-rust px-2.5 py-1.5 rounded-lg font-medium">SQS</span><span class="text-dim">→</span>
+            <span class="bg-sage/10 text-sage px-2.5 py-1.5 rounded-lg font-medium">Lambda</span><span class="text-dim">→</span>
+            <span class="bg-purple-100 text-purple-700 px-2.5 py-1.5 rounded-lg font-medium">Tesseract</span><span class="text-dim">→</span>
+            <span class="bg-slate/10 text-slate px-2.5 py-1.5 rounded-lg font-medium">Results</span>
           </div>
         </div>
       </div>
 
-      <!-- RIGHT: Queue & Results -->
+      <!-- RIGHT: Queue -->
       <div class="lg:col-span-3 space-y-6">
         <div class="flex items-center justify-between">
           <div>
             <h2 class="text-xl font-bold">Processing Queue</h2>
-            <p class="text-sm text-dim mt-0.5">Files process sequentially via SQS</p>
+            <p class="text-sm text-dim mt-0.5">Files process one-by-one via SQS + Tesseract OCR</p>
           </div>
           <div class="flex items-center gap-3">
             <div class="text-right">
               <div class="text-xs text-dim mono">Queue</div>
               <div class="text-sm font-semibold mono" id="queueCount">0 items</div>
             </div>
-            <button onclick="pollSQS();pollS3Results()" class="p-2 rounded-lg bg-ink/5 hover:bg-ink/10" title="Refresh">
+            <button onclick="pollSQS();pollS3()" class="p-2 rounded-lg bg-ink/5 hover:bg-ink/10" title="Refresh">
               <svg class="w-4 h-4 text-ink/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
               </svg>
             </button>
           </div>
         </div>
 
         <div id="queueList" class="space-y-3">
-          <div id="emptyState" class="border border-ink/10 rounded-2xl p-8 text-center bg-cream/50">
-            <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-ink/5 flex items-center justify-center">
-              <svg class="w-6 h-6 text-dim" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                  d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
-              </svg>
-            </div>
-            <p class="text-dim text-sm">No files in queue</p>
+          <div class="border border-ink/10 rounded-2xl p-8 text-center bg-cream/50">
+            <p class="text-dim text-sm">No files in queue — upload to start</p>
           </div>
         </div>
 
-        <!-- SQS Log -->
         <div class="bg-ink rounded-2xl p-5 max-h-64 overflow-hidden">
           <div class="flex items-center justify-between mb-3">
             <h3 class="text-xs font-semibold text-paper/50 uppercase tracking-wider mono">Message Log</h3>
             <button onclick="clearLog()" class="text-xs text-paper/30 hover:text-paper/60 mono">Clear</button>
           </div>
           <div id="messageLog" class="space-y-1 max-h-44 overflow-y-auto font-mono text-xs">
-            <p class="text-paper/30">Waiting for messages…</p>
+            <p class="text-paper/30">Waiting…</p>
           </div>
         </div>
       </div>
     </div>
   </main>
 
-  <!-- Result Modal -->
-  <div id="resultModal" class="fixed inset-0 bg-ink/60 backdrop-blur-sm z-50 hidden items-center justify-center p-6"
-       onclick="if(event.target===this)closeModal()">
+  <!-- Modal -->
+  <div id="modal" class="fixed inset-0 bg-ink/60 backdrop-blur-sm z-50 hidden items-center justify-center p-6" onclick="if(event.target===this)closeModal()">
     <div class="bg-paper rounded-2xl max-w-2xl w-full max-h-[80vh] overflow-hidden shadow-2xl">
       <div class="flex items-center justify-between p-5 border-b border-ink/10">
-        <div>
-          <h3 class="font-bold" id="modalTitle">Result</h3>
-          <p class="text-xs text-dim mono mt-0.5" id="modalSub"></p>
-        </div>
-        <button onclick="closeModal()" class="p-2 rounded-lg hover:bg-ink/5">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-          </svg>
-        </button>
+        <div><h3 class="font-bold" id="mTitle">Result</h3><p class="text-xs text-dim mono mt-0.5" id="mSub"></p></div>
+        <button onclick="closeModal()" class="p-2 rounded-lg hover:bg-ink/5"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
       </div>
-      <div class="p-5 overflow-y-auto max-h-[60vh]">
-        <pre id="modalText" class="whitespace-pre-wrap text-sm mono bg-ink/5 rounded-xl p-4 leading-relaxed"></pre>
-      </div>
+      <div class="p-5 overflow-y-auto max-h-[60vh]"><pre id="mText" class="whitespace-pre-wrap text-sm mono bg-ink/5 rounded-xl p-4 leading-relaxed"></pre></div>
       <div class="p-4 border-t border-ink/10 flex justify-end">
-        <button onclick="copyResult()" id="copyBtn"
-          class="bg-ink text-paper text-sm font-medium py-2 px-5 rounded-lg hover:bg-ink/90">Copy Text</button>
+        <button onclick="copyResult()" id="copyBtn" class="bg-ink text-paper text-sm font-medium py-2 px-5 rounded-lg hover:bg-ink/90">Copy Text</button>
       </div>
     </div>
   </div>
 
-
 <script>
-/* ═══════════════════════════════════════════════════════════
-   Config — all requests go through nginx proxy (/aws/...)
-   ═══════════════════════════════════════════════════════════ */
-const P = '/aws';                     // proxy prefix
-const BUCKET = 'ocr-documents';
-const SQS_PATH = '000000000000/ocr-status-queue';
-const POLL_MS = 2500;                 // SQS poll interval
-const S3_POLL_MS = 5000;             // S3 result check fallback
+const P='/aws', BUCKET='ocr-documents', SQS='000000000000/ocr-status-queue';
+let pending=[], jobs={}, sqsTimer=null, s3Timer=null, sqsBusy=false;
 
-/* ═══════════════════════════════════════════════════════════
-   State
-   ═══════════════════════════════════════════════════════════ */
-let pending = [];                     // files selected, not uploaded
-let jobs = {};                        // id → {name,size,type,s3Key,status,msgs[],result}
-let sqsTimer = null, s3Timer = null;
-let sqsBusy = false;
-
-/* ═══════════════════════════════════════════════════════════
-   S3 Operations
-   ═══════════════════════════════════════════════════════════ */
-
-async function s3Put(key, body, contentType) {
-  const r = await fetch(`${P}/${BUCKET}/${key}`, {
-    method: 'PUT', body,
-    headers: { 'Content-Type': contentType },
-  });
-  if (!r.ok) throw new Error(`S3 PUT ${r.status}: ${(await r.text()).slice(0,200)}`);
-  return key;
+/* ── S3 ─────────────────────────────────────────── */
+async function s3Put(k,body,ct){
+  const r=await fetch(`${P}/${BUCKET}/${k}`,{method:'PUT',body,headers:{'Content-Type':ct}});
+  if(!r.ok) throw new Error(`S3 ${r.status}`); return k;
+}
+async function s3Json(k){
+  try{ const r=await fetch(`${P}/${BUCKET}/${k}`); if(r.ok)return r.json(); }catch{} return null;
 }
 
-async function s3Get(key) {
-  const r = await fetch(`${P}/${BUCKET}/${key}`);
-  if (!r.ok) return null;
-  return r;
+/* ── SQS ────────────────────────────────────────── */
+async function sqsPost(action,params={}){
+  const b=new URLSearchParams({Action:action,...params});
+  const r=await fetch(`${P}/${SQS}`,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b.toString()});
+  if(!r.ok)throw new Error(`SQS ${r.status}`); return r.text();
 }
-
-async function s3GetJson(key) {
-  const r = await s3Get(key);
-  if (!r) return null;
-  try { return await r.json(); } catch { return null; }
-}
-
-/* ═══════════════════════════════════════════════════════════
-   SQS Polling (POST form-encoded, standard AWS Query API)
-   ═══════════════════════════════════════════════════════════ */
-
-async function sqsPost(action, params={}) {
-  const body = new URLSearchParams({ Action: action, ...params });
-  const r = await fetch(`${P}/${SQS_PATH}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  });
-  if (!r.ok) throw new Error(`SQS ${action} ${r.status}`);
-  return r.text();
-}
-
-async function pollSQS() {
-  if (sqsBusy) return;
-  sqsBusy = true;
-  try {
-    const xml = await sqsPost('ReceiveMessage', {
-      MaxNumberOfMessages: '10',
-      WaitTimeSeconds: '1',
-      VisibilityTimeout: '10',
-    });
-    const doc = new DOMParser().parseFromString(xml, 'text/xml');
-    for (const msg of doc.getElementsByTagName('Message')) {
-      const raw = msg.getElementsByTagName('Body')[0]?.textContent;
-      const receipt = msg.getElementsByTagName('ReceiptHandle')[0]?.textContent;
-      if (!raw) continue;
-      try {
-        handleStatus(JSON.parse(raw));
-      } catch(e) { console.warn('Bad SQS body', e); }
-      if (receipt) sqsPost('DeleteMessage', { ReceiptHandle: receipt }).catch(()=>{});
+async function pollSQS(){
+  if(sqsBusy)return; sqsBusy=true;
+  try{
+    const xml=await sqsPost('ReceiveMessage',{MaxNumberOfMessages:'10',WaitTimeSeconds:'1',VisibilityTimeout:'10'});
+    const doc=new DOMParser().parseFromString(xml,'text/xml');
+    for(const m of doc.getElementsByTagName('Message')){
+      const raw=m.getElementsByTagName('Body')[0]?.textContent;
+      const rh=m.getElementsByTagName('ReceiptHandle')[0]?.textContent;
+      if(raw)try{handleMsg(JSON.parse(raw))}catch(e){console.warn('parse',e)}
+      if(rh)sqsPost('DeleteMessage',{ReceiptHandle:rh}).catch(()=>{});
     }
-  } catch(e) { console.log('SQS poll:', e.message); }
-  finally { sqsBusy = false; }
+  }catch(e){console.log('sqs:',e.message)}finally{sqsBusy=false}
 }
 
-/* ═══════════════════════════════════════════════════════════
-   S3 Result Polling (fallback — checks S3 for result JSONs)
-   ═══════════════════════════════════════════════════════════ */
-
-async function pollS3Results() {
-  const incomplete = Object.entries(jobs).filter(
-    ([, j]) => j.s3Key && !j.result && j.status !== 'ERROR'
-  );
-  for (const [id, job] of incomplete) {
-    const resultKey = `results/${job.s3Key}.json`;
-    const data = await s3GetJson(resultKey);
-    if (data?.extracted_text) {
-      job.result = data.extracted_text;
-      job.status = 'COMPLETED';
-      job.msgs.push({ status:'COMPLETED', message:'Result found in S3', timestamp: new Date().toISOString() });
-      log('COMPLETED', job.name, 'Result retrieved from S3');
-      renderQueue();
+/* ── S3 result fallback polling ─────────────────── */
+async function pollS3(){
+  for(const[id,j]of Object.entries(jobs)){
+    if(!j.s3Key||j.result||j.status==='ERROR')continue;
+    const d=await s3Json(`results/${j.s3Key}.json`);
+    if(d?.extracted_text){
+      j.result=d.extracted_text; j.status='COMPLETED';
+      j.msgs.push({status:'COMPLETED',message:'Result from S3',ts:new Date().toISOString()});
+      log('COMPLETED',j.name,'Text extracted (S3 poll)');
+      renderQ();
     }
   }
 }
 
-/* ═══════════════════════════════════════════════════════════
-   Status handler
-   ═══════════════════════════════════════════════════════════ */
-
-function handleStatus(msg) {
-  const { file_key, status, message, extracted_text, timestamp } = msg;
-  log(status, file_key, message);
-
-  const id = Object.keys(jobs).find(k => jobs[k].s3Key === file_key);
-  if (!id) return;
-
-  const j = jobs[id];
-  j.status = status;
-  j.msgs.push({ status, message, timestamp });
-  if (extracted_text) j.result = extracted_text;
-
-  // If COMPLETED but no text, try S3 fallback
-  if (status === 'COMPLETED' && !j.result) {
-    s3GetJson(`results/${file_key}.json`).then(d => {
-      if (d?.extracted_text) { j.result = d.extracted_text; renderQueue(); }
-    });
-  }
-  renderQueue();
+function handleMsg(m){
+  log(m.status,m.file_key,m.message);
+  const id=Object.keys(jobs).find(k=>jobs[k].s3Key===m.file_key);
+  if(!id)return;
+  const j=jobs[id]; j.status=m.status;
+  j.msgs.push({status:m.status,message:m.message,ts:m.timestamp});
+  if(m.extracted_text)j.result=m.extracted_text;
+  if(m.status==='COMPLETED'&&!j.result)
+    s3Json(`results/${m.file_key}.json`).then(d=>{if(d?.extracted_text){j.result=d.extracted_text;renderQ()}});
+  renderQ();
 }
 
-/* ═══════════════════════════════════════════════════════════
-   Upload flow
-   ═══════════════════════════════════════════════════════════ */
+function startPoll(){
+  if(!sqsTimer)sqsTimer=setInterval(pollSQS,2500);
+  if(!s3Timer)s3Timer=setInterval(pollS3,5000);
+  pollSQS(); setTimeout(pollS3,3000);
+}
+function stopPoll(){clearInterval(sqsTimer);clearInterval(s3Timer);sqsTimer=s3Timer=null}
 
-async function uploadAll() {
-  const btn = document.getElementById('uploadBtn');
-  btn.disabled = true; btn.textContent = 'Uploading…';
-
-  for (const file of pending) {
-    const id = `f-${Date.now()}-${Math.random().toString(36).slice(2,7)}`;
-    jobs[id] = { name:file.name, size:file.size, type:file.type,
-                 s3Key:null, status:'UPLOADING', msgs:[], result:null };
-    renderQueue();
-
-    try {
-      const safe = file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
-      const key = `uploads/${Date.now()}-${safe}`;
-      log('UPLOAD', file.name, 'Uploading to S3…');
-      await s3Put(key, file, file.type || 'application/octet-stream');
-      jobs[id].s3Key = key;
-      jobs[id].status = 'QUEUED';
-      jobs[id].msgs.push({ status:'QUEUED', message:`s3://${BUCKET}/${key}`, timestamp:new Date().toISOString() });
-      log('QUEUED', file.name, key);
-    } catch(e) {
-      jobs[id].status = 'ERROR';
-      jobs[id].msgs.push({ status:'ERROR', message:e.message, timestamp:new Date().toISOString() });
-      log('ERROR', file.name, e.message);
+/* ── Upload ─────────────────────────────────────── */
+async function uploadAll(){
+  const btn=document.getElementById('uploadBtn');
+  btn.disabled=true; btn.textContent='Uploading…';
+  for(const f of pending){
+    const id=`f-${Date.now()}-${Math.random().toString(36).slice(2,7)}`;
+    jobs[id]={name:f.name,size:f.size,type:f.type,s3Key:null,status:'UPLOADING',msgs:[],result:null};
+    renderQ();
+    try{
+      const safe=f.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+      const key=`uploads/${Date.now()}-${safe}`;
+      log('UPLOAD',f.name,'Uploading…');
+      await s3Put(key,f,f.type||'application/octet-stream');
+      jobs[id].s3Key=key; jobs[id].status='QUEUED';
+      jobs[id].msgs.push({status:'QUEUED',message:key,ts:new Date().toISOString()});
+      log('QUEUED',f.name,key);
+    }catch(e){
+      jobs[id].status='ERROR'; jobs[id].msgs.push({status:'ERROR',message:e.message,ts:new Date().toISOString()});
+      log('ERROR',f.name,e.message);
     }
-    renderQueue();
+    renderQ();
   }
-
-  startPolling();
-  pending = [];
+  startPoll(); pending=[];
   document.getElementById('selectedPanel').classList.add('hidden');
-  document.getElementById('fileInput').value = '';
-  btn.disabled = false; btn.textContent = 'Upload & Process';
+  document.getElementById('fileInput').value='';
+  btn.disabled=false; btn.textContent='Upload & Process';
 }
 
-function startPolling() {
-  if (!sqsTimer) sqsTimer = setInterval(pollSQS, POLL_MS);
-  if (!s3Timer) s3Timer = setInterval(pollS3Results, S3_POLL_MS);
-  pollSQS();
-  setTimeout(pollS3Results, 3000);
-}
-function stopPolling() {
-  clearInterval(sqsTimer); sqsTimer = null;
-  clearInterval(s3Timer); s3Timer = null;
-}
-
-/* ═══════════════════════════════════════════════════════════
-   Render queue
-   ═══════════════════════════════════════════════════════════ */
-
-function renderQueue() {
-  const el = document.getElementById('queueList');
-  const ids = Object.keys(jobs);
-  const active = ids.filter(k => !['COMPLETED','ERROR'].includes(jobs[k].status)).length;
-  document.getElementById('queueCount').textContent =
-    `${ids.length} item${ids.length!==1?'s':''}${active?` · ${active} active`:''}`;
-
-  if (!ids.length) {
-    el.innerHTML = document.getElementById('emptyState')?.outerHTML ||
-      '<div class="p-8 text-center text-dim text-sm">No files</div>';
-    return;
-  }
-
-  el.innerHTML = [...ids].reverse().map(id => card(id, jobs[id])).join('');
-
-  if (ids.length && ids.every(k=>['COMPLETED','ERROR'].includes(jobs[k].status))) {
-    setTimeout(stopPolling, 5000);
-  }
+/* ── Render ─────────────────────────────────────── */
+function renderQ(){
+  const el=document.getElementById('queueList'), ids=Object.keys(jobs);
+  const active=ids.filter(k=>!['COMPLETED','ERROR'].includes(jobs[k].status)).length;
+  document.getElementById('queueCount').textContent=`${ids.length} item${ids.length!==1?'s':''}${active?` · ${active} active`:''}`;
+  if(!ids.length){el.innerHTML='<div class="border border-ink/10 rounded-2xl p-8 text-center bg-cream/50"><p class="text-dim text-sm">No files in queue</p></div>';return}
+  el.innerHTML=[...ids].reverse().map(id=>card(id,jobs[id])).join('');
+  if(ids.length&&ids.every(k=>['COMPLETED','ERROR'].includes(jobs[k].status)))setTimeout(stopPoll,6000);
 }
 
-function card(id, j) {
-  const S = {
-    UPLOADING:  {c:'text-slate',     bg:'bg-slate/10',  i:'↑',  l:'Uploading',  bar:true },
-    QUEUED:     {c:'text-amber-600', bg:'bg-amber-50',  i:'◷',  l:'In Queue',   bar:false},
-    PROCESSING: {c:'text-rust',      bg:'bg-rust/10',   i:'⚡', l:'Processing', bar:true },
-    COMPLETED:  {c:'text-sage',      bg:'bg-sage/10',   i:'✓',  l:'Complete',   bar:false},
-    ERROR:      {c:'text-red-600',   bg:'bg-red-50',    i:'✕',  l:'Error',      bar:false},
-  }[j.status] || {c:'text-dim',bg:'bg-ink/5',i:'?',l:j.status,bar:false};
-
-  const ext = j.name.split('.').pop().toUpperCase();
-  const isImg = ['PNG','JPG','JPEG','GIF','WEBP','BMP'].includes(ext);
-  const sz = j.size<1024?j.size+'B': j.size<1048576?(j.size/1024).toFixed(1)+'KB':(j.size/1048576).toFixed(1)+'MB';
-
-  return `
-  <div class="border border-ink/10 rounded-2xl bg-cream/50 overflow-hidden slide-up">
+function card(id,j){
+  const S={
+    UPLOADING:{c:'text-slate',bg:'bg-slate/10',i:'↑',l:'Uploading',bar:true},
+    QUEUED:{c:'text-amber-600',bg:'bg-amber-50',i:'◷',l:'In Queue',bar:false},
+    PROCESSING:{c:'text-rust',bg:'bg-rust/10',i:'⚡',l:'Processing',bar:true},
+    COMPLETED:{c:'text-sage',bg:'bg-sage/10',i:'✓',l:'Complete',bar:false},
+    ERROR:{c:'text-red-600',bg:'bg-red-50',i:'✕',l:'Error',bar:false},
+  }[j.status]||{c:'text-dim',bg:'bg-ink/5',i:'?',l:j.status,bar:false};
+  const ext=j.name.split('.').pop().toUpperCase();
+  const isImg=['PNG','JPG','JPEG','GIF','WEBP','BMP'].includes(ext);
+  const sz=j.size<1024?j.size+'B':j.size<1048576?(j.size/1024).toFixed(1)+'KB':(j.size/1048576).toFixed(1)+'MB';
+  return`<div class="border border-ink/10 rounded-2xl bg-cream/50 overflow-hidden slide-up">
     ${S.bar?`<div class="h-0.5 bg-ink/5 overflow-hidden"><div class="h-full w-1/3 ${j.status==='PROCESSING'?'bg-rust':'bg-slate'} progress-bar rounded-full"></div></div>`:''}
     <div class="p-4"><div class="flex items-start gap-3">
       <div class="w-10 h-10 rounded-xl ${isImg?'bg-purple-100':'bg-red-50'} flex items-center justify-center shrink-0">
-        <span class="text-xs font-bold mono ${isImg?'text-purple-600':'text-red-600'}">${ext}</span>
-      </div>
+        <span class="text-xs font-bold mono ${isImg?'text-purple-600':'text-red-600'}">${ext}</span></div>
       <div class="flex-1 min-w-0">
         <div class="flex items-center justify-between gap-2">
           <h4 class="font-semibold text-sm truncate">${esc(j.name)}</h4>
-          <span class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${S.c} ${S.bg}">
-            <span>${S.i}</span> ${S.l}</span>
-        </div>
+          <span class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${S.c} ${S.bg}"><span>${S.i}</span>${S.l}</span></div>
         <p class="text-xs text-dim mono mt-0.5">${sz}${j.s3Key?' · '+esc(j.s3Key):''}</p>
-        ${j.msgs.length?`<div class="mt-2 space-y-0.5">${j.msgs.slice(-3).map(m=>`
-          <p class="text-xs text-dim flex items-center gap-1.5">
-            <span class="w-1 h-1 rounded-full ${m.status==='ERROR'?'bg-red-400':m.status==='COMPLETED'?'bg-sage':'bg-rust'} shrink-0 ${m.status==='PROCESSING'?'pulse-dot':''}"></span>
-            ${esc(m.message)}</p>`).join('')}</div>`:''}
-        ${j.status==='COMPLETED'&&j.result?`
-          <button onclick="showResult('${id}')"
-            class="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-sage hover:text-sage/80 bg-sage/10 px-3 py-1.5 rounded-lg">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
-            </svg>View Extracted Text</button>`:''}
-      </div>
-    </div></div>
-  </div>`;
+        ${j.msgs.length?`<div class="mt-2 space-y-0.5">${j.msgs.slice(-3).map(m=>`<p class="text-xs text-dim flex items-center gap-1.5"><span class="w-1 h-1 rounded-full ${m.status==='ERROR'?'bg-red-400':m.status==='COMPLETED'?'bg-sage':'bg-rust'} shrink-0 ${m.status==='PROCESSING'?'pulse-dot':''}"></span>${esc(m.message)}</p>`).join('')}</div>`:''}
+        ${j.status==='COMPLETED'&&j.result?`<button onclick="showR('${id}')" class="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-sage hover:text-sage/80 bg-sage/10 px-3 py-1.5 rounded-lg"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>View Extracted Text</button>`:''}
+      </div></div></div></div>`;
 }
 
-function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 
-/* ═══════════════════════════════════════════════════════════
-   Modal
-   ═══════════════════════════════════════════════════════════ */
+/* ── Modal ──────────────────────────────────────── */
+function showR(id){const j=jobs[id];if(!j?.result)return;document.getElementById('mTitle').textContent=j.name;document.getElementById('mSub').textContent=j.s3Key||'';document.getElementById('mText').textContent=j.result;const m=document.getElementById('modal');m.classList.remove('hidden');m.classList.add('flex')}
+function closeModal(){const m=document.getElementById('modal');m.classList.add('hidden');m.classList.remove('flex')}
+function copyResult(){navigator.clipboard.writeText(document.getElementById('mText').textContent).then(()=>{const b=document.getElementById('copyBtn');b.textContent='Copied!';setTimeout(()=>b.textContent='Copy Text',1500)})}
 
-function showResult(id) {
-  const j=jobs[id]; if(!j?.result)return;
-  document.getElementById('modalTitle').textContent=j.name;
-  document.getElementById('modalSub').textContent=j.s3Key||'';
-  document.getElementById('modalText').textContent=j.result;
-  const m=document.getElementById('resultModal');
-  m.classList.remove('hidden'); m.classList.add('flex');
-}
-function closeModal(){
-  const m=document.getElementById('resultModal');
-  m.classList.add('hidden'); m.classList.remove('flex');
-}
-function copyResult(){
-  navigator.clipboard.writeText(document.getElementById('modalText').textContent).then(()=>{
-    const b=document.getElementById('copyBtn');
-    b.textContent='Copied!'; setTimeout(()=>b.textContent='Copy Text',1500);
-  });
-}
-
-/* ═══════════════════════════════════════════════════════════
-   Log panel
-   ═══════════════════════════════════════════════════════════ */
-
+/* ── Log ────────────────────────────────────────── */
 const LC={UPLOAD:'text-slate',QUEUED:'text-amber-500',PROCESSING:'text-rust',COMPLETED:'text-emerald-400',ERROR:'text-red-400'};
-function log(status, file, msg){
+function log(st,f,msg){
   const el=document.getElementById('messageLog');
-  if(el.children.length===1&&el.children[0].tagName==='P') el.innerHTML='';
-  const row=document.createElement('div');
-  row.className='flex gap-2 slide-up';
-  row.innerHTML=`<span class="text-paper/20 shrink-0">${new Date().toLocaleTimeString()}</span>
-    <span class="${LC[status]||'text-paper/40'} shrink-0 font-semibold">[${status}]</span>
-    <span class="text-paper/60 truncate">${esc(file)} — ${esc(msg)}</span>`;
-  el.insertBefore(row, el.firstChild);
-  while(el.children.length>60) el.removeChild(el.lastChild);
+  if(el.children.length===1&&el.children[0].tagName==='P')el.innerHTML='';
+  const r=document.createElement('div');r.className='flex gap-2 slide-up';
+  r.innerHTML=`<span class="text-paper/20 shrink-0">${new Date().toLocaleTimeString()}</span><span class="${LC[st]||'text-paper/40'} shrink-0 font-semibold">[${st}]</span><span class="text-paper/60 truncate">${esc(f)} — ${esc(msg)}</span>`;
+  el.insertBefore(r,el.firstChild);while(el.children.length>60)el.removeChild(el.lastChild);
 }
-function clearLog(){
-  document.getElementById('messageLog').innerHTML='<p class="text-paper/30">Waiting…</p>';
-}
+function clearLog(){document.getElementById('messageLog').innerHTML='<p class="text-paper/30">Waiting…</p>'}
 
-/* ═══════════════════════════════════════════════════════════
-   File selection
-   ═══════════════════════════════════════════════════════════ */
-
-function handleFiles(files){
-  for(const f of files){
-    if(!/\.(png|jpe?g|gif|webp|pdf)$/i.test(f.name)){log('ERROR',f.name,'Bad type');continue}
-    if(f.size>10*1024*1024){log('ERROR',f.name,'>10MB');continue}
-    pending.push(f);
-  }
-  renderSelected();
-}
-function renderSelected(){
-  const p=document.getElementById('selectedPanel'), l=document.getElementById('selectedList');
-  if(!pending.length){p.classList.add('hidden');return}
-  p.classList.remove('hidden');
+/* ── File Selection ─────────────────────────────── */
+function handleFiles(files){for(const f of files){if(!/\.(png|jpe?g|gif|webp|pdf)$/i.test(f.name)){log('ERROR',f.name,'Bad type');continue}if(f.size>10*1024*1024){log('ERROR',f.name,'>10MB');continue}pending.push(f)}renderSel()}
+function renderSel(){
+  const p=document.getElementById('selectedPanel'),l=document.getElementById('selectedList');
+  if(!pending.length){p.classList.add('hidden');return}p.classList.remove('hidden');
   l.innerHTML=pending.map((f,i)=>{
-    const sz=f.size<1024?f.size+'B':(f.size/1024).toFixed(1)+'KB';
-    const ext=f.name.split('.').pop().toUpperCase();
-    return `<div class="flex items-center justify-between bg-cream/80 rounded-lg px-3 py-2">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="text-[10px] mono font-bold text-dim bg-ink/5 px-1.5 py-0.5 rounded">${ext}</span>
-        <span class="text-sm truncate">${esc(f.name)}</span>
-        <span class="text-xs text-dim mono shrink-0">${sz}</span>
-      </div>
-      <button onclick="pending.splice(${i},1);renderSelected()" class="text-dim hover:text-rust ml-2 shrink-0">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-      </button></div>`;
+    const sz=f.size<1024?f.size+'B':(f.size/1024).toFixed(1)+'KB';const ext=f.name.split('.').pop().toUpperCase();
+    return`<div class="flex items-center justify-between bg-cream/80 rounded-lg px-3 py-2"><div class="flex items-center gap-2 min-w-0"><span class="text-[10px] mono font-bold text-dim bg-ink/5 px-1.5 py-0.5 rounded">${ext}</span><span class="text-sm truncate">${esc(f.name)}</span><span class="text-xs text-dim mono shrink-0">${sz}</span></div><button onclick="pending.splice(${i},1);renderSel()" class="text-dim hover:text-rust ml-2 shrink-0"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button></div>`;
   }).join('');
 }
-function clearSelected(){pending=[];document.getElementById('fileInput').value='';renderSelected()}
+function clearSelected(){pending=[];document.getElementById('fileInput').value='';renderSel()}
 
-/* ═══════════════════════════════════════════════════════════
-   Init
-   ═══════════════════════════════════════════════════════════ */
-
+/* ── Init ───────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded',()=>{
   const dz=document.getElementById('dropZone');
   document.getElementById('fileInput').addEventListener('change',e=>handleFiles(e.target.files));
@@ -508,21 +314,15 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 async function checkHealth(){
-  const dot=document.getElementById('statusDot'), txt=document.getElementById('statusText');
-  try{
-    const r=await fetch(`${P}/_localstack/health`);
-    if(r.ok){
-      const d=await r.json();
-      const allOk=Object.values(d.services||{}).every(v=>v==='running'||v==='available');
-      dot.className=`w-2 h-2 rounded-full ${allOk?'bg-sage':'bg-amber-500'}`;
-      txt.className=`${allOk?'text-sage':'text-amber-500'} mono text-xs`;
-      txt.textContent=allOk?'Connected':'Partial';
-      return;
-    }
-  }catch{}
-  dot.className='w-2 h-2 rounded-full bg-red-500';
-  txt.className='text-red-500 mono text-xs';
-  txt.textContent='Disconnected — is LocalStack running?';
+  // Check LocalStack
+  const ld=document.getElementById('lsDot'),lt=document.getElementById('lsText');
+  try{const r=await fetch(`${P}/_localstack/health`);if(r.ok){ld.className='w-2 h-2 rounded-full bg-sage';lt.className='text-sage mono text-xs';lt.textContent='AWS'}
+  else throw 0}catch{ld.className='w-2 h-2 rounded-full bg-red-500';lt.className='text-red-500 mono text-xs';lt.textContent='AWS ✕'}
+
+  // Check OCR service (through direct port since it's exposed on 5000)
+  const od=document.getElementById('ocrDot'),ot=document.getElementById('ocrText');
+  try{const r=await fetch('http://localhost:5000/health');if(r.ok){const d=await r.json();od.className='w-2 h-2 rounded-full bg-sage';ot.className='text-sage mono text-xs';ot.textContent=`OCR`}
+  else throw 0}catch{od.className='w-2 h-2 rounded-full bg-red-500';ot.className='text-red-500 mono text-xs';ot.textContent='OCR ✕'}
 }
 </script>
 </body>

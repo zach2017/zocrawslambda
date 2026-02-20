@@ -1,8 +1,4 @@
 #!/bin/bash
-# ──────────────────────────────────────────────────────────────
-#  LocalStack Init Hook — /etc/localstack/init/ready.d/
-#  Auto-runs when LocalStack is healthy. Uses awslocal.
-# ──────────────────────────────────────────────────────────────
 set -euo pipefail
 
 BUCKET="ocr-documents"
@@ -12,21 +8,21 @@ LAMBDA_NAME="ocr-processor"
 REGION="us-east-1"
 ACCOUNT="000000000000"
 
-# Lambda runs in a Docker container on the ocr-pipeline network
-# so it reaches LocalStack via hostname "localstack", NOT localhost
+# Lambda runs in Docker on ocr-pipeline network:
+#   localstack  → http://localstack:4566
+#   ocr-service → http://ocr-service:5000
 LAMBDA_ENDPOINT="http://localstack:4566"
+OCR_ENDPOINT="http://ocr-service:5000"
 
 echo ""
 echo "╔═══════════════════════════════════════════════╗"
 echo "║  🚀 Initializing OCR Pipeline                 ║"
 echo "╚═══════════════════════════════════════════════╝"
-echo ""
 
 # ─── 1. S3 Bucket ──────────────────────────────────
-echo "📦 [1/7] Creating S3 bucket: ${BUCKET}"
-awslocal s3 mb "s3://${BUCKET}" 2>/dev/null || echo "   ↳ already exists"
-
-echo "   ↳ Setting CORS"
+echo ""
+echo "📦 [1/7] S3 bucket: ${BUCKET}"
+awslocal s3 mb "s3://${BUCKET}" 2>/dev/null || echo "   exists"
 awslocal s3api put-bucket-cors --bucket "${BUCKET}" --cors-configuration '{
   "CORSRules": [{
     "AllowedOrigins": ["*"],
@@ -36,30 +32,31 @@ awslocal s3api put-bucket-cors --bucket "${BUCKET}" --cors-configuration '{
     "MaxAgeSeconds": 3000
   }]
 }'
+echo "   ✔ Created with CORS"
 
 # ─── 2. SQS Queues ────────────────────────────────
-echo "📬 [2/7] Creating SQS queues"
-
+echo ""
+echo "📬 [2/7] SQS queues"
 UPLOAD_QUEUE_URL=$(awslocal sqs create-queue \
   --queue-name "${UPLOAD_QUEUE}" \
   --attributes '{"VisibilityTimeout":"300","ReceiveMessageWaitTimeSeconds":"5"}' \
   --query 'QueueUrl' --output text)
-echo "   ↳ Upload: ${UPLOAD_QUEUE_URL}"
+echo "   ✔ ${UPLOAD_QUEUE}: ${UPLOAD_QUEUE_URL}"
 
 STATUS_QUEUE_URL=$(awslocal sqs create-queue \
   --queue-name "${STATUS_QUEUE}" \
   --attributes '{"VisibilityTimeout":"30","ReceiveMessageWaitTimeSeconds":"5","MessageRetentionPeriod":"3600"}' \
   --query 'QueueUrl' --output text)
-echo "   ↳ Status: ${STATUS_QUEUE_URL}"
+echo "   ✔ ${STATUS_QUEUE}: ${STATUS_QUEUE_URL}"
 
 UPLOAD_QUEUE_ARN=$(awslocal sqs get-queue-attributes \
   --queue-url "${UPLOAD_QUEUE_URL}" \
   --attribute-names QueueArn \
   --query 'Attributes.QueueArn' --output text)
-echo "   ↳ Upload ARN: ${UPLOAD_QUEUE_ARN}"
 
 # ─── 3. S3 → SQS Notification ─────────────────────
-echo "🔗 [3/7] S3 event notifications → SQS"
+echo ""
+echo "🔗 [3/7] S3 notifications → SQS"
 awslocal s3api put-bucket-notification-configuration \
   --bucket "${BUCKET}" \
   --notification-configuration '{
@@ -73,54 +70,57 @@ awslocal s3api put-bucket-notification-configuration \
       }
     }]
   }'
-echo "   ↳ Configured: s3://${BUCKET}/uploads/* → ${UPLOAD_QUEUE}"
+echo "   ✔ uploads/* → ${UPLOAD_QUEUE}"
 
 # ─── 4. IAM Role ──────────────────────────────────
+echo ""
 echo "🔑 [4/7] IAM role"
 awslocal iam create-role \
   --role-name lambda-ocr-role \
   --assume-role-policy-document '{
     "Version":"2012-10-17",
     "Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]
-  }' 2>/dev/null || echo "   ↳ exists"
-
-for POLICY in AmazonS3FullAccess AmazonSQSFullAccess CloudWatchLogsFullAccess; do
-  awslocal iam attach-role-policy \
-    --role-name lambda-ocr-role \
-    --policy-arn "arn:aws:iam::aws:policy/${POLICY}" 2>/dev/null || true
+  }' 2>/dev/null || true
+for P in AmazonS3FullAccess AmazonSQSFullAccess CloudWatchLogsFullAccess; do
+  awslocal iam attach-role-policy --role-name lambda-ocr-role \
+    --policy-arn "arn:aws:iam::aws:policy/${P}" 2>/dev/null || true
 done
-echo "   ↳ Policies attached"
+echo "   ✔ lambda-ocr-role"
 
-# ─── 5. Package Lambda with dependencies ──────────
-echo "⚡ [5/7] Packaging Lambda + dependencies"
+# ─── 5. Package Lambda ────────────────────────────
+echo ""
+echo "⚡ [5/7] Packaging Lambda"
+cd /tmp && rm -rf lambda_build lambda.zip && mkdir lambda_build
 
-cd /tmp && rm -rf lambda_build && mkdir lambda_build
-
-# Copy source
 cp /opt/lambda-src/ocr_function.py lambda_build/
-echo "   ↳ Source copied"
 
-# Install pypdf for real PDF text extraction
-pip install pypdf -t lambda_build/ --quiet --no-cache-dir 2>/dev/null || \
-  pip3 install pypdf -t lambda_build/ --quiet --no-cache-dir 2>/dev/null || \
-  echo "   ⚠ pypdf install failed — will use fallback PDF parser"
-echo "   ↳ Dependencies installed"
+# VERIFY the Lambda code is the NEW version that calls ocr-service
+echo ""
+echo "   Verifying Lambda code is correct version..."
+if grep -q "call_ocr\|ocr-service" lambda_build/ocr_function.py; then
+  echo "   ✔ Has ocr-service HTTP call (correct)"
+else
+  echo "   ✗ FATAL: Lambda is missing ocr-service call — old code!"
+  head -5 lambda_build/ocr_function.py | sed 's/^/     /'
+  exit 1
+fi
+if grep -q "extract_text_from_image\|demo extract\|production use\|pytesseract Pillow\|apt install tesseract" lambda_build/ocr_function.py; then
+  echo "   ✗ FATAL: Lambda has OLD fake OCR code!"
+  exit 1
+else
+  echo "   ✔ No fake OCR code (correct)"
+fi
+echo "   ✔ Lambda will send files to http://ocr-service:5000/ocr"
 
-# Zip everything
-cd lambda_build
-zip -r /tmp/lambda.zip . -q
-cd /tmp
-ZIPSIZE=$(du -h /tmp/lambda.zip | cut -f1)
-echo "   ↳ Package: ${ZIPSIZE}"
+cd lambda_build && zip -r /tmp/lambda.zip . -q && cd /tmp
+echo "   ✔ Zip: $(du -h /tmp/lambda.zip | cut -f1)"
 
 # ─── 6. Deploy Lambda ─────────────────────────────
+echo ""
 echo "⚡ [6/7] Deploying Lambda: ${LAMBDA_NAME}"
-
 awslocal lambda delete-function --function-name "${LAMBDA_NAME}" 2>/dev/null || true
 
-# STATUS_QUEUE_URL for the Lambda — it runs in a Docker container
-# on the ocr-pipeline network, so it must use "localstack" hostname
-LAMBDA_STATUS_QUEUE="${LAMBDA_ENDPOINT}/${ACCOUNT}/${STATUS_QUEUE}"
+LAMBDA_STATUS_Q="${LAMBDA_ENDPOINT}/${ACCOUNT}/${STATUS_QUEUE}"
 
 awslocal lambda create-function \
   --function-name "${LAMBDA_NAME}" \
@@ -128,127 +128,102 @@ awslocal lambda create-function \
   --handler ocr_function.handler \
   --role "arn:aws:iam::${ACCOUNT}:role/lambda-ocr-role" \
   --zip-file fileb:///tmp/lambda.zip \
-  --timeout 120 \
+  --timeout 180 \
   --memory-size 512 \
   --environment "Variables={
     AWS_ENDPOINT_URL=${LAMBDA_ENDPOINT},
     AWS_DEFAULT_REGION=${REGION},
-    STATUS_QUEUE_URL=${LAMBDA_STATUS_QUEUE},
-    RESULT_BUCKET=${BUCKET}
+    STATUS_QUEUE_URL=${LAMBDA_STATUS_Q},
+    RESULT_BUCKET=${BUCKET},
+    OCR_SERVICE_URL=${OCR_ENDPOINT}
   }"
-echo "   ↳ Created"
+echo "   ✔ Created (timeout=180s)"
+echo "   ✔ OCR_SERVICE_URL=${OCR_ENDPOINT}"
 
-# Wait for Active state
-echo "   ↳ Waiting for Active state..."
+# Verify deployed Lambda has correct env vars
+DEPLOYED_OCR=$(awslocal lambda get-function-configuration --function-name "${LAMBDA_NAME}" \
+  --query 'Environment.Variables.OCR_SERVICE_URL' --output text 2>/dev/null || echo "MISSING")
+echo "   ✔ Deployed OCR_SERVICE_URL=${DEPLOYED_OCR}"
+if [ "${DEPLOYED_OCR}" = "MISSING" ] || [ "${DEPLOYED_OCR}" = "None" ]; then
+  echo "   ✗ WARNING: OCR_SERVICE_URL not set in Lambda!"
+fi
+
+# Wait for Active
 for i in $(seq 1 30); do
   STATE=$(awslocal lambda get-function --function-name "${LAMBDA_NAME}" \
     --query 'Configuration.State' --output text 2>/dev/null || echo "Pending")
-  if [ "${STATE}" = "Active" ] || [ "${STATE}" = "active" ]; then
-    echo "   ↳ ✅ Lambda is Active"
-    break
-  fi
-  echo "   ↳ State: ${STATE} (attempt ${i}/30)"
+  [ "${STATE}" = "Active" ] && echo "   ✔ Lambda Active" && break
   sleep 2
 done
 
 # ─── 7. SQS → Lambda Trigger ──────────────────────
-echo "🔗 [7/7] SQS → Lambda event source mapping"
+echo ""
+echo "🔗 [7/7] SQS → Lambda trigger"
 
-# Delete any existing mappings first
-EXISTING=$(awslocal lambda list-event-source-mappings \
+# Remove old mappings
+for UUID in $(awslocal lambda list-event-source-mappings \
   --function-name "${LAMBDA_NAME}" \
-  --query 'EventSourceMappings[].UUID' --output text 2>/dev/null || echo "")
-
-for UUID in ${EXISTING}; do
-  if [ "${UUID}" != "None" ] && [ -n "${UUID}" ]; then
-    echo "   ↳ Removing old mapping: ${UUID}"
+  --query 'EventSourceMappings[].UUID' --output text 2>/dev/null); do
+  [ "${UUID}" != "None" ] && [ -n "${UUID}" ] && \
     awslocal lambda delete-event-source-mapping --uuid "${UUID}" 2>/dev/null || true
-  fi
 done
-
 sleep 2
 
-ESM_UUID=$(awslocal lambda create-event-source-mapping \
+awslocal lambda create-event-source-mapping \
   --function-name "${LAMBDA_NAME}" \
   --event-source-arn "${UPLOAD_QUEUE_ARN}" \
   --batch-size 1 \
-  --enabled \
-  --query 'UUID' --output text 2>/dev/null || echo "FAILED")
-echo "   ↳ Mapping UUID: ${ESM_UUID}"
-
-sleep 2
+  --enabled > /dev/null
+echo "   ✔ Mapping created (batch=1)"
 
 # ─── Verify ───────────────────────────────────────
 echo ""
-echo "🔍 Verification:"
+echo "🔍 Verifying..."
+echo "   S3:     $(awslocal s3 ls 2>/dev/null | wc -l) bucket(s)"
+echo "   SQS:    $(awslocal sqs list-queues --query 'QueueUrls' --output text 2>/dev/null | wc -w) queue(s)"
+echo "   Lambda: $(awslocal lambda list-functions --query 'Functions[].FunctionName' --output text 2>/dev/null)"
+echo "   ESM:    $(awslocal lambda list-event-source-mappings --function-name ${LAMBDA_NAME} --query 'EventSourceMappings[0].State' --output text 2>/dev/null)"
 
-echo "   S3:"
-awslocal s3 ls 2>/dev/null | sed 's/^/     /'
-
-echo "   SQS:"
-awslocal sqs list-queues --query 'QueueUrls[]' --output text 2>/dev/null | tr '\t' '\n' | sed 's/^/     /'
-
-echo "   Lambda:"
-awslocal lambda list-functions \
-  --query 'Functions[].{Name:FunctionName,Runtime:Runtime}' --output table 2>/dev/null | sed 's/^/     /'
-
-echo "   Event Source Mappings:"
-awslocal lambda list-event-source-mappings --function-name "${LAMBDA_NAME}" \
-  --query 'EventSourceMappings[].{UUID:UUID,State:State,Src:EventSourceArn}' --output table 2>/dev/null | sed 's/^/     /'
-
-echo "   S3 Notifications:"
-awslocal s3api get-bucket-notification-configuration --bucket "${BUCKET}" 2>/dev/null | sed 's/^/     /'
-
-# ─── End-to-end smoke test ────────────────────────
+# ─── Smoke test: OCR service reachable? ───────────
 echo ""
-echo "🧪 Running smoke test..."
+echo "🧪 Smoke tests..."
 
-# Create a test file
-echo "Hello OCR Pipeline! This is a test document for text extraction." > /tmp/test-ocr.txt
-awslocal s3 cp /tmp/test-ocr.txt "s3://${BUCKET}/uploads/test-smoke.txt" --quiet
+# Test OCR service
+OCR_HEALTH=$(curl -sf http://ocr-service:5000/health 2>/dev/null || echo "FAIL")
+echo "   OCR service: ${OCR_HEALTH}"
 
-echo "   ↳ Uploaded test file to s3://${BUCKET}/uploads/test-smoke.txt"
-echo "   ↳ Waiting 10s for pipeline to process..."
-sleep 10
+# Upload a test text file
+echo "Hello World! This is a smoke test for the OCR pipeline." > /tmp/test.txt
+awslocal s3 cp /tmp/test.txt "s3://${BUCKET}/uploads/smoke-test.txt" --quiet
+echo "   Uploaded smoke test file"
+echo "   Waiting 15s for processing..."
+sleep 15
 
-# Check if result appeared
-RESULT=$(awslocal s3 ls "s3://${BUCKET}/results/uploads/" 2>/dev/null || echo "")
+# Check result
+RESULT=$(awslocal s3 ls "s3://${BUCKET}/results/" --recursive 2>/dev/null || echo "")
 if [ -n "${RESULT}" ]; then
-  echo "   ↳ ✅ Pipeline working! Results found in S3."
-  awslocal s3 ls "s3://${BUCKET}/results/" --recursive 2>/dev/null | sed 's/^/     /'
+  echo "   ✅ Pipeline works! Results in S3:"
+  echo "${RESULT}" | sed 's/^/      /'
 else
-  echo "   ↳ ⚠ No results yet — check 'docker logs localstack' for errors."
-  echo "   ↳ Checking SQS upload queue depth..."
-  awslocal sqs get-queue-attributes \
-    --queue-url "${UPLOAD_QUEUE_URL}" \
-    --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible \
-    2>/dev/null | sed 's/^/     /'
-fi
-
-# Check Lambda logs
-echo "   ↳ Recent Lambda log:"
-LOG_GROUP="/aws/lambda/${LAMBDA_NAME}"
-LOG_STREAM=$(awslocal logs describe-log-streams \
-  --log-group-name "${LOG_GROUP}" \
-  --order-by LastEventTime --descending --limit 1 \
-  --query 'logStreams[0].logStreamName' --output text 2>/dev/null || echo "NONE")
-
-if [ "${LOG_STREAM}" != "NONE" ] && [ "${LOG_STREAM}" != "None" ] && [ -n "${LOG_STREAM}" ]; then
-  awslocal logs get-log-events \
-    --log-group-name "${LOG_GROUP}" \
-    --log-stream-name "${LOG_STREAM}" \
-    --limit 5 \
-    --query 'events[].message' --output text 2>/dev/null | head -10 | sed 's/^/     /'
-else
-  echo "     No Lambda logs yet"
+  echo "   ⚠  No results yet — checking Lambda logs..."
+  LOG_GROUP="/aws/lambda/${LAMBDA_NAME}"
+  STREAM=$(awslocal logs describe-log-streams --log-group-name "${LOG_GROUP}" \
+    --order-by LastEventTime --descending --limit 1 \
+    --query 'logStreams[0].logStreamName' --output text 2>/dev/null || echo "NONE")
+  if [ "${STREAM}" != "NONE" ] && [ -n "${STREAM}" ]; then
+    awslocal logs get-log-events --log-group-name "${LOG_GROUP}" \
+      --log-stream-name "${STREAM}" --limit 10 \
+      --query 'events[].message' --output text 2>/dev/null | head -15 | sed 's/^/      /'
+  fi
 fi
 
 echo ""
 echo "╔═══════════════════════════════════════════════╗"
-echo "║  ✅  Pipeline Ready                            ║"
+echo "║  ✅  Pipeline Ready!                           ║"
 echo "║                                                ║"
-echo "║  Frontend  → http://localhost:8080             ║"
-echo "║  LocalStack → http://localhost:4566            ║"
+echo "║  Frontend:    http://localhost:8080             ║"
+echo "║  LocalStack:  http://localhost:4566             ║"
+echo "║  OCR Service: http://localhost:5000/health      ║"
 echo "║                                                ║"
 echo "║  Upload → S3 → SQS → Lambda → OCR → Results   ║"
 echo "╚═══════════════════════════════════════════════╝"

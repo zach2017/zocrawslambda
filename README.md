@@ -1,93 +1,104 @@
-# OCR Pipeline — LocalStack
+# OCR Pipeline — LocalStack + Tesseract
 
-Fully local AWS OCR pipeline. **One command**: `docker-compose up`
+Real OCR text extraction from images and PDFs using Tesseract.
 
-```
-Upload → S3 → SQS → Lambda(OCR) → SQS → Frontend
-                                 → S3 (results/)
-```
+## IMPORTANT: First Run
 
-## Quick Start
+If you had a previous version, you MUST reset to clear the old cached Lambda:
 
 ```bash
-docker-compose up -d
-# Wait ~30s for init, then open:
-# http://localhost:8080
+./reset.sh
 ```
 
-Watch initialization: `docker logs -f localstack`
+Or manually:
 
-The init script (`init/01-setup-pipeline.sh`) runs automatically via LocalStack's
-`ready.d` hook and creates all AWS resources. No manual setup needed.
+```bash
+docker-compose down -v --remove-orphans
+docker-compose up -d --build
+```
 
-## What Gets Created
+Then watch the init log until you see "Pipeline Ready!":
 
-| Resource | Name | Purpose |
-|----------|------|---------|
-| S3 Bucket | `ocr-documents` | File storage + results |
-| SQS Queue | `ocr-upload-queue` | S3 notifications → Lambda trigger |
-| SQS Queue | `ocr-status-queue` | Lambda → Frontend status updates |
-| Lambda | `ocr-processor` | OCR text extraction (pypdf) |
-| Event Source | SQS → Lambda | Batch size 1, sequential processing |
-| S3 Notification | uploads/* → SQS | Triggers on file upload |
+```bash
+docker logs -f localstack
+```
 
-## OCR Capabilities
+You should see this verification in the logs:
 
-- **PDF**: Real text extraction via `pypdf` library (bundled in Lambda zip).
-  Extracts text page-by-page with page numbers. Falls back to raw PDF
-  stream parsing if pypdf fails.
-- **Images**: Extracts metadata (dimensions, format) and embedded PNG text
-  chunks. For full pixel-level OCR, add Tesseract or AWS Textract.
-- **Plain text**: Reads UTF-8 files directly.
+```
+   Verifying Lambda code is correct version...
+   ✔ Has ocr-service HTTP call (correct)
+   ✔ No fake OCR code (correct)
+   ✔ Lambda will send files to http://ocr-service:5000/ocr
+```
+
+If you see `FATAL: Lambda has OLD fake OCR code!` — the old Lambda files
+are still on disk. Re-extract the zip and try again.
 
 ## Architecture
 
-- **Lambda runs in Docker** (default in LocalStack v3+) on the `ocr-pipeline`
-  network, reaching LocalStack at `http://localstack:4566`
-- **Frontend** talks through nginx proxy (`/aws/*` → `localstack:4566`)
-- **Dual polling**: Frontend polls both SQS (status messages) AND S3 (result
-  files) for maximum reliability
+```
+Browser → nginx(:8080) → S3 → SQS → Lambda → ocr-service(:5000) → Tesseract
+                                                    ↓
+                                              SQS status queue → Browser
+```
+
+**Lambda does NOT do OCR.** It downloads the file from S3 and sends it
+via HTTP to the `ocr-service` container which has Tesseract installed.
+
+## What Each Container Does
+
+| Container | What's Inside | Purpose |
+|-----------|---------------|---------|
+| `ocr-service` | Python + Tesseract + pypdf + pdf2image | Real OCR engine |
+| `localstack` | S3, SQS, Lambda | AWS services |
+| `frontend` | Nginx | Serves UI + proxies to LocalStack |
+
+## OCR Capabilities
+
+| File Type | Engine | Details |
+|-----------|--------|---------|
+| **Images** (PNG, JPG, etc.) | Tesseract | Preprocessed → grayscale → contrast → sharpen → OCR |
+| **PDFs** (text-based) | pypdf | Direct text extraction per page |
+| **PDFs** (scanned) | pdf2image + Tesseract | Pages → 300dpi images → OCR |
+
+## Test OCR Directly
+
+```bash
+curl -X POST http://localhost:5000/ocr -F "file=@photo.png"
+curl -X POST http://localhost:5000/ocr -F "file=@document.pdf"
+curl http://localhost:5000/health
+```
+
+## Debugging
+
+```bash
+docker logs -f localstack          # Init + Lambda logs
+docker logs -f ocr-service         # Tesseract logs
+
+# Verify Lambda has correct env vars
+docker exec localstack awslocal lambda get-function-configuration \
+  --function-name ocr-processor \
+  --query 'Environment.Variables'
+
+# Check S3 results
+docker exec localstack awslocal s3 ls s3://ocr-documents/ --recursive
+```
 
 ## Files
 
 ```
-docker-compose.yml              ← localstack:latest + nginx
-init/01-setup-pipeline.sh       ← ready.d hook (awslocal)
-lambda/ocr_function.py          ← OCR processor with pypdf
-frontend/index.html             ← Tailwind UI
-nginx/default.conf              ← reverse proxy
-```
-
-## Troubleshooting
-
-```bash
-# Full logs (init + lambda invocations)
-docker logs -f localstack
-
-# Check if pipeline fired
-docker exec localstack awslocal s3 ls s3://ocr-documents/ --recursive
-
-# Check SQS depths
-docker exec localstack awslocal sqs get-queue-attributes \
-  --queue-url http://localhost:4566/000000000000/ocr-upload-queue \
-  --attribute-names All
-
-# Lambda logs
-docker exec localstack awslocal logs tail /aws/lambda/ocr-processor --follow
-
-# Event source mapping state
-docker exec localstack awslocal lambda list-event-source-mappings \
-  --function-name ocr-processor
-
-# Manual Lambda test
-docker exec localstack awslocal lambda invoke \
-  --function-name ocr-processor \
-  --payload '{"Records":[{"body":"{\"Records\":[{\"s3\":{\"bucket\":{\"name\":\"ocr-documents\"},\"object\":{\"key\":\"uploads/test-smoke.txt\"}}}]}"}]}' \
-  /tmp/out.json && docker exec localstack cat /tmp/out.json
-```
-
-## Reset
-
-```bash
-docker-compose down -v && docker-compose up -d
+docker-compose.yml            ← 3 services on "ocr-pipeline" network
+reset.sh                      ← Nuclear reset script
+ocr-service/
+  ├── Dockerfile              ← Python 3.12 + Tesseract + poppler
+  └── app.py                  ← Flask API: POST /ocr → extracted text
+lambda/
+  └── ocr_function.py         ← S3 download → HTTP to ocr-service → SQS status
+init/
+  └── 01-setup-pipeline.sh    ← ready.d hook: creates S3/SQS/Lambda + verifies code
+frontend/
+  └── index.html              ← Tailwind UI
+nginx/
+  └── default.conf            ← /aws/* proxy
 ```
